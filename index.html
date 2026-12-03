@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Check accountancy worksheets: re-add totals, test debits against credits, check balance sides and compare with an answer key. Runs entirely in the browser.">
+<style>
+:root { color-scheme: light; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body { margin: 0; font: 14px system-ui, sans-serif; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+</style>
+<title>Ledger Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working desk. Upload band on top, then marking notes (left) beside the worksheet itself (right), like a tutor's feedback sheet next to analysis paper. */
+:root {
+  --paper: #F3F6F3;
+  --sheet: #FFFFFF;
+  --ink: #16232C;
+  --muted: #586967;
+  --rule: #D7E0DA;
+  --rule-strong: #AFC2B7;
+  --grid-head: #EBF1ED;
+  --accent: #1B6A50;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #E1EFE8;
+  --err: #B42318;
+  --err-soft: #FCE9E7;
+  --warn: #8F5600;
+  --warn-soft: #FFF1D6;
+  --tip: #2C5C8A;
+  --tip-soft: #E6EEF7;
+  --shadow: 0 1px 2px rgba(22,35,44,.06), 0 4px 16px rgba(22,35,44,.06);
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0E1412; --sheet: #141C19; --ink: #E2EBE6; --muted: #92A39B; --rule: #24312C; --rule-strong: #3A4C44;
+    --grid-head: #19231F; --accent: #5DC39B; --accent-ink: #0A1410; --accent-soft: #15302A;
+    --err: #FF8B7C; --err-soft: #3A1815; --warn: #F0B357; --warn-soft: #36280F; --tip: #8DB9E6; --tip-soft: #142538;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0E1412; --sheet: #141C19; --ink: #E2EBE6; --muted: #92A39B; --rule: #24312C; --rule-strong: #3A4C44;
+  --grid-head: #19231F; --accent: #5DC39B; --accent-ink: #0A1410; --accent-soft: #15302A;
+  --err: #FF8B7C; --err-soft: #3A1815; --warn: #F0B357; --warn-soft: #36280F; --tip: #8DB9E6; --tip-soft: #142538;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--ink);
+  font-family: var(--f-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 48px;
+}
+.wrap { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+button, select, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.label { font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.mast { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand svg { flex: none; }
+.brand h1 { font-size: 28px; font-weight: 800; }
+.mast p { margin: 0; color: var(--muted); max-width: 62ch; }
+
+.band { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 860px) { .band { grid-template-columns: 1fr; } }
+.drop {
+  position: relative; border: 1.5px dashed var(--rule-strong); border-radius: 10px; background: var(--sheet);
+  padding: 22px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; transition: border-color .15s, background .15s;
+}
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop .txt { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.drop strong { font-family: var(--f-display); font-size: 18px; font-weight: 700; }
+.drop small { color: var(--muted); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 7px; cursor: pointer;
+  padding: 9px 16px; border: 1px solid var(--rule-strong); background: var(--sheet); font-weight: 500; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.small { padding: 6px 11px; font-size: 13.5px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.opts { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field textarea { width: 100%; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--paper); padding: 7px 9px; resize: vertical; min-height: 64px; font-size: 13.5px; font-family: var(--f-mono); }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.keyline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+.keyline .name { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.privacy { font-size: 12.5px; color: var(--muted); margin: 0; display: flex; gap: 6px; align-items: baseline; }
+.privacy::before { content: "●"; color: var(--accent); font-size: 9px; }
+
+.notice { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 10px 14px; border-radius: 8px; background: var(--tip-soft); font-size: 14px; }
+.notice b { color: var(--tip); }
+.notice.err { background: var(--err-soft); }
+.notice.err b { color: var(--err); }
+
+.desk { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .desk { grid-template-columns: 1fr; } }
+.notes { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.summary { display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
+.sum-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.fname { font-family: var(--f-display); font-size: 19px; font-weight: 700; overflow-wrap: anywhere; }
+.mark { text-align: right; flex: none; }
+.mark .num { font-family: var(--f-display); font-size: 34px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.mark .of { font-size: 12.5px; color: var(--muted); }
+.counts { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.error { background: var(--err-soft); color: var(--err); }
+.pill.warning { background: var(--warn-soft); color: var(--warn); }
+.pill.tip { background: var(--tip-soft); color: var(--tip); }
+.pill.ok { background: var(--accent-soft); color: var(--accent); }
+.sum-text { margin: 0; }
+.checklist { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13px; color: var(--muted); }
+@media (max-width: 420px) { .checklist { grid-template-columns: 1fr; } }
+.checklist li { display: flex; gap: 6px; align-items: baseline; }
+.checklist li::before { content: "✓"; color: var(--accent); font-weight: 600; }
+.checklist li.fail::before { content: "✕"; color: var(--err); }
+.checklist li.na::before { content: "–"; color: var(--muted); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.group-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 2px 0; }
+.group-h h2 { font-size: 15px; font-weight: 700; }
+.issues { display: flex; flex-direction: column; gap: 8px; }
+.issue { display: grid; grid-template-columns: 4px minmax(0, 1fr); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; cursor: pointer; text-align: left; padding: 0; width: 100%; }
+.issue:hover { border-color: var(--rule-strong); }
+.issue.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.issue .stripe { background: var(--tip); }
+.issue.error .stripe { background: var(--err); }
+.issue.warning .stripe { background: var(--warn); }
+.issue .body { padding: 11px 14px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.issue .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.loc { font-family: var(--f-mono); font-size: 12.5px; background: var(--grid-head); border: 1px solid var(--rule); border-radius: 4px; padding: 0 6px; color: var(--ink); overflow-wrap: anywhere; }
+.src { margin-left: auto; }
+.issue h3 { font-family: var(--f-body); font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.issue p { margin: 0; font-size: 14px; }
+.issue .fix { background: var(--accent-soft); border-radius: 5px; padding: 6px 9px; }
+.issue .fix b { color: var(--accent); }
+.empty { color: var(--muted); font-size: 14px; padding: 6px 2px; margin: 0; }
+
+.viewer { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; min-width: 0; box-shadow: var(--shadow); }
+.vhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tab { border: 1px solid transparent; background: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13.5px; color: var(--muted); }
+.tab[aria-selected="true"] { background: var(--grid-head); border-color: var(--rule); color: var(--ink); font-weight: 600; }
+.tab .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--err); margin-left: 6px; vertical-align: 2px; }
+.legend { display: flex; gap: 12px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.scroll { overflow: auto; max-height: 78vh; }
+table.grid { border-collapse: separate; border-spacing: 0; font-size: 13.5px; min-width: 100%; }
+.grid th, .grid td { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 4px 9px; white-space: nowrap; height: 27px; }
+.grid thead th { position: sticky; top: 0; background: var(--grid-head); z-index: 2; font-family: var(--f-mono); font-weight: 500; font-size: 12px; color: var(--muted); text-align: center; min-width: 72px; }
+.grid tbody th { position: sticky; left: 0; background: var(--grid-head); z-index: 1; font-family: var(--f-mono); font-weight: 400; font-size: 12px; color: var(--muted); text-align: right; min-width: 40px; }
+.grid thead th:first-child { left: 0; z-index: 3; min-width: 40px; }
+.grid td { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.grid td.long { white-space: normal; min-width: 260px; max-width: 520px; }
+.grid td.n { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.grid td.t { font-weight: 600; }
+.grid tr.total td.n { border-bottom: 3px double var(--ink); }
+.grid td.m-error { background: var(--err-soft); box-shadow: inset 0 0 0 2px var(--err); cursor: pointer; }
+.grid td.m-warning { background: var(--warn-soft); box-shadow: inset 0 0 0 2px var(--warn); cursor: pointer; }
+.grid td.m-tip { background: var(--tip-soft); box-shadow: inset 0 0 0 1.5px var(--tip); cursor: pointer; }
+.grid td.flash { animation: flash 1.2s ease-out 2; }
+@keyframes flash { 50% { box-shadow: inset 0 0 0 4px var(--accent); } }
+.vfoot { padding: 8px 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--muted); }
+.example-tag { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; background: var(--warn-soft); color: var(--warn); border-radius: 4px; padding: 2px 7px; }
+@media (prefers-reduced-motion: reduce) { .grid td.flash { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="8" fill="var(--accent)"/>
+        <path d="M9 13h22M20 13v17" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M11.5 19.5l2.6 2.6 4-5" stroke="var(--accent-ink)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M23 18l5 5M28 18l-5 5" stroke="var(--accent-ink)" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <h1>Ledger Check</h1>
+    </div>
+    <p>Upload a student's accounting worksheet. Ledger Check re-adds every total, tests debits against credits, checks each balance is on the right side and compares the figures with your answer key, then marks each mistake on the sheet.</p>
+  </header>
+
+  <section class="band" aria-label="Upload and answer key">
+    <div class="drop" id="drop">
+      <div class="txt">
+        <strong>Drop a worksheet here</strong>
+        <small>Spreadsheets (.xlsx, .xls, .ods, .csv), Word (.docx), PDF with text, or .txt</small>
+      </div>
+      <label class="btn primary" for="file">Choose file</label>
+      <input class="vh" type="file" id="file" accept=".xlsx,.xlsm,.xls,.ods,.csv,.docx,.pdf,.txt">
+    </div>
+    <div class="opts">
+      <div class="field">
+        <label class="label" for="key">Answer key (optional)</label>
+        <textarea id="key" placeholder="Paste the model answer, e.g. copied from Excel:&#10;Purchases&#9;96200&#10;Drawings&#9;15000"></textarea>
+      </div>
+      <div class="keyline">
+        <label class="btn small" for="keyfile">Attach answer key file</label>
+        <input class="vh" type="file" id="keyfile" accept=".xlsx,.xlsm,.xls,.ods,.csv,.docx,.pdf,.txt">
+        <span id="keyname"></span>
+      </div>
+      <p class="hint">With a key, each account is matched by name and its figure and side are compared, and the summary shows a score.</p>
+      <p class="privacy">Everything runs in this browser. Files aren't uploaded anywhere and no AI service is used.</p>
+    </div>
+  </section>
+
+  <div id="notice" hidden></div>
+
+  <main class="desk">
+    <section class="notes" aria-label="Marking notes">
+      <div class="card summary" id="summary"></div>
+      <div id="groups" class="notes"></div>
+    </section>
+    <section class="viewer" aria-label="Worksheet">
+      <div class="vhead">
+        <div class="tabs" id="tabs" role="tablist"></div>
+        <div class="legend" aria-hidden="true">
+          <span><i style="background:var(--err-soft);box-shadow:inset 0 0 0 2px var(--err)"></i>Error</span>
+          <span><i style="background:var(--warn-soft);box-shadow:inset 0 0 0 2px var(--warn)"></i>Check</span>
+          <span><i style="background:var(--tip-soft);box-shadow:inset 0 0 0 1.5px var(--tip)"></i>Tip</span>
+        </div>
+      </div>
+      <div class="scroll" id="view"></div>
+      <div class="vfoot" id="vfoot"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+const LIBS = {
+  xlsx: "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
+  mammoth: "https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js",
+  pdf: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
+  pdfWorker: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+};
+const loaded = {};
+function loadScript(src) {
+  if (!loaded[src]) loaded[src] = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error("Couldn't load the file reader. Check your connection and try again.")); };
+    document.head.append(s);
+  });
+  return loaded[src];
+}
+
+/* ---------- helpers ---------- */
+const $ = (s) => document.querySelector(s);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+function colName(c) { let s = ""; c++; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
+const cref = (r, c) => colName(c) + (r + 1);
+function toNum(v) {
+  if (typeof v === "number" && isFinite(v)) return v;
+  if (typeof v !== "string") return null;
+  let s = v.trim(); if (!s) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1).trim(); }
+  if (/^[-–]/.test(s)) { neg = !neg; s = s.slice(1).trim(); }
+  s = s.replace(/^[£$€]\s*/, "").replace(/,/g, "").replace(/\s/g, "");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const n = parseFloat(s);
+  return neg ? -n : n;
+}
+const fmt = (n) => n == null ? "" : n.toLocaleString("en-GB", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
+const round2 = (n) => Math.round(n * 100) / 100;
+function mkCell(v, extra) {
+  const n = typeof v === "number" ? v : toNum(v);
+  const s = extra && extra.s != null ? extra.s : (typeof v === "number" ? fmt(v) : String(v ?? ""));
+  return { v, n, s, f: extra?.f || null, err: !!extra?.err || /^#(REF!|DIV\/0!|VALUE!|N\/A|NAME\?|NUM!|NULL!)/.test(s) };
+}
+function finishSheet(sh) {
+  sh.nRows = sh.rows.length;
+  sh.nCols = Math.max(1, ...sh.rows.map((r) => (r ? r.length : 0)));
+  return sh;
+}
+function sheetFromArrays(name, arr, fromXlsx) {
+  const rows = arr.map((r) => (r || []).map((v) => (v == null || v === "" ? undefined : mkCell(v))));
+  return finishSheet({ name, rows, fromXlsx: !!fromXlsx });
+}
+const NUM_TOKEN = String.raw`[-–]?\(?[£$€]?\s?\d[\d,]*(?:\.\d+)?\)?`;
+const TRAIL_NUMS = new RegExp(String.raw`^(.*?[^\d\s,.£$€(–-])\s+(${NUM_TOKEN})(?:\s+(${NUM_TOKEN}))?\s*$`);
+/* Turn lines of text (Word tables, PDF lines, pasted text) into spreadsheet-like rows */
+function textToRows(text) {
+  return text.split(/\r?\n/).map((line) => {
+    if (!line.trim()) return [];
+    let cells;
+    if (line.includes("|")) cells = line.split("|");
+    else if (line.includes("\t")) cells = line.split("\t");
+    else if (/\S\s{3,}\S/.test(line)) cells = line.split(/\s{3,}/);
+    else cells = [line];
+    cells = cells.map((c) => c.trim());
+    if (cells.length === 1) {
+      const m = TRAIL_NUMS.exec(cells[0]);
+      if (m && toNum(m[2]) != null) cells = [m[1].replace(/[.\s:–-]+$/, "").trim(), m[2], m[3]].filter((x) => x != null);
+    }
+    while (cells.length && cells[cells.length - 1] === "") cells.pop();
+    return cells;
+  });
+}
+function rowLabel(row) {
+  if (!row) return null;
+  for (let c = 0; c < row.length; c++) {
+    const cell = row[c];
+    if (cell && cell.n == null && cell.s.trim() && !cell.err) return { c, text: cell.s.trim() };
+  }
+  return null;
+}
+const isTotalLabel = (t) => /\btotals?\b/i.test(t || "");
+function findDrCr(sh) {
+  for (let r = 0; r < Math.min(sh.nRows, 60); r++) {
+    const row = sh.rows[r]; if (!row) continue;
+    let dc = -1, cc = -1;
+    row.forEach((cell, c) => {
+      if (!cell || cell.n != null) return;
+      const t = cell.s.trim();
+      if (dc < 0 && /^(dr|debits?)\b/i.test(t)) dc = c;
+      else if (cc < 0 && /^(cr|credits?)\b/i.test(t)) cc = c;
+    });
+    if (dc >= 0 && cc >= 0) return { r, dc, cc };
+  }
+  return null;
+}
+
+/* ---------- normal balance rules ---------- */
+const SIDE_RULES = [
+  [/returns? inwards?|sales returns?/i, "dr"],
+  [/returns? outwards?|purchases? returns?/i, "cr"],
+  [/discounts? allowed/i, "dr"],
+  [/discounts? received/i, "cr"],
+  [/accumulated depreciation|provision for depreciation|allowance for (doubtful|bad|irrecoverable)|provision for (doubtful|bad|irrecoverable)/i, "cr"],
+  [/drawings/i, "dr"],
+  [/vat (receivable|recoverable|refund)/i, "dr"],
+  [/vat payable|vat owed|vat due|paye|national insurance payable|hmrc/i, "cr"],
+  [/payables?|creditors?|accruals?|accrued|loan|mortgage|overdraft|deferred income|income in advance|prepaid income|dividends? payable/i, "cr"],
+  [/\b(sales|revenue|turnover)\b|received|\bincome\b|gain on/i, "cr"],
+  [/capital|share premium|retained earnings|reserves?/i, "cr"],
+  [/depreciation|purchases?|carriage|wages|salar|\brent\b|rates|insurance|electricity|heat|light|telephone|advertis|expenses?|bad debts?|irrecoverable debts?|repairs|postage|stationery|bank charges|interest paid|cost of sales/i, "dr"],
+  [/receivables?|debtors?|prepayments?|prepaid|inventor|\bstock\b|cash|equipment|machinery|premises|land|buildings|fixtures|fittings|vehicles?|computers?|at cost|investments?/i, "dr"],
+];
+function normalSide(label) { for (const [re, side] of SIDE_RULES) if (re.test(label)) return side; return null; }
+function explainSide(label, side) {
+  const l = label.toLowerCase();
+  if (/drawings/.test(l)) return "drawings reduce the owner's capital, so they are debited";
+  if (/discounts? allowed/.test(l)) return "discount allowed to customers is an expense";
+  if (/discounts? received/.test(l)) return "discount received from suppliers is income";
+  if (/accumulated depreciation|provision|allowance/.test(l)) return "it is a contra-asset that reduces the asset's carrying amount";
+  if (/capital|reserve|retained|premium/.test(l)) return "it is the owner's equity";
+  if (/sales|revenue|turnover|received|income/.test(l)) return "it is income";
+  if (/payable|creditor|accru|loan|overdraft|mortgage|vat|paye/.test(l)) return "it is a liability";
+  return side === "dr" ? "assets and expenses are debit balances" : "liabilities, income and capital are credit balances";
+}
+function transpositionHint(diff) {
+  if (diff > 0 && Number.isInteger(diff) && diff % 9 === 0) return " The difference divides exactly by 9, which often means two digits were swapped when copying a figure.";
+  return "";
+}
+
+/* ---------- checks ---------- */
+let uid = 0;
+function issue(o) { return { id: "i" + (++uid), source: "Arithmetic check", ...o }; }
+
+function runChecks(doc, keyLines) {
+  const out = [];
+  const ran = { errors: false, totals: 0, tb: false, sides: false, key: false };
+  doc.sheets.forEach((sh, si) => {
+    // Formula error values
+    const errs = [];
+    sh.rows.forEach((row, r) => row && row.forEach((cell, c) => { if (cell && cell.err) errs.push({ r, c, s: cell.s }); }));
+    ran.errors = true;
+    if (errs.length) out.push(issue({
+      severity: "error", sheet: si, cells: errs.slice(0, 40).map((e) => cref(e.r, e.c)), kind: "errors",
+      location: `${sh.name}, ${errs.slice(0, 3).map((e) => cref(e.r, e.c)).join(", ")}${errs.length > 3 ? "…" : ""}`,
+      title: `${errs.length} cell${errs.length > 1 ? "s" : ""} showing a formula error`,
+      explanation: `Formula errors such as ${[...new Set(errs.map((e) => e.s))].slice(0, 3).join(", ")} mean the figure isn't calculated, so every total that depends on it is unreliable.`,
+      fix: "Open each cell and correct the reference or division. #REF! usually means a row or column the formula used was deleted.",
+    }));
+
+    const hdr = findDrCr(sh);
+    const skipCols = new Set();
+    if (hdr) { skipCols.add(hdr.dc); skipCols.add(hdr.cc); ran.tb = true; ran.sides = true; checkTrialBalance(sh, si, hdr, out); }
+
+    // Rows labelled "Total"
+    sh.rows.forEach((row, r) => {
+      const lab = rowLabel(row);
+      if (!lab || !isTotalLabel(lab.text)) return;
+      row.forEach((cell, c) => {
+        if (!cell || cell.n == null || skipCols.has(c) || c < lab.c) return;
+        const items = []; let blanks = 0;
+        for (let k = r - 1; k >= 0; k--) {
+          const rk = sh.rows[k];
+          const lk = rowLabel(rk);
+          const ck = rk && rk[c];
+          const rowEmpty = !rk || rk.every((x) => !x || !x.s.trim());
+          if (rowEmpty) { if (items.length) break; if (++blanks > 1) break; continue; }
+          if (lk && (isTotalLabel(lk.text) || /profit|loss|\bnet\b|gross|sub-?total|c\/d|b\/d|brought|carried/i.test(lk.text))) break;
+          if (!ck || !ck.s.trim()) { if (rk.every((x) => !x || x.n == null)) break; continue; }
+          if (ck.n == null) break;
+          if (!lk && Number.isInteger(ck.n) && ck.n >= 1990 && ck.n <= 2100) break;
+          items.push({ n: ck.n, k, less: !!(lk && /^\s*(less|deduct|minus)\b/i.test(lk.text)) });
+        }
+        if (items.length < 2) return;
+        ran.totals++;
+        const s1 = round2(items.reduce((a, b) => a + b.n, 0));
+        const s2 = round2(items.reduce((a, b) => a + (b.less ? -b.n : b.n), 0));
+        if (Math.abs(s1 - cell.n) > 0.5 && Math.abs(s2 - cell.n) > 0.5) {
+          const top = Math.min(...items.map((i) => i.k));
+          const diff = round2(Math.abs(cell.n - s1));
+          out.push(issue({
+            severity: "warning", sheet: si, cells: [cref(r, c)],
+            location: `${sh.name}, ${cref(r, c)}`,
+            title: `“${lab.text}” doesn't add up`,
+            explanation: `${cref(r, c)} shows ${fmt(cell.n)}, but the figures in ${cref(top, c)}:${cref(r - 1, c)} add up to ${fmt(s1)}, a difference of ${fmt(diff)}.${transpositionHint(diff)}`,
+            fix: "Re-add the column. If a line above should be deducted, label it “Less …” so the working is clear.",
+          }));
+        }
+        if (sh.fromXlsx && !cell.f && !out.some((x) => x.sheet === si && x.hardcoded)) {
+          out.push(issue({
+            severity: "tip", sheet: si, cells: [cref(r, c)], hardcoded: true,
+            location: `${sh.name}, ${cref(r, c)}`,
+            title: "Total typed in rather than calculated",
+            explanation: `${cref(r, c)} holds a typed number. If a figure above changes, the total won't update.`,
+            fix: `Use a formula such as =SUM(${cref(top0(items), c)}:${cref(r - 1, c)}).`,
+          }));
+        }
+      });
+    });
+
+    // Same account listed twice
+    const seen = new Map();
+    sh.rows.forEach((row, r) => {
+      const lab = rowLabel(row);
+      if (!lab || isTotalLabel(lab.text) || (hdr && r <= hdr.r)) return;
+      if (!row.some((x) => x && x.n != null)) return;
+      const k = normLabel(lab.text);
+      if (k.length < 3) return;
+      if (seen.has(k)) {
+        const r0 = seen.get(k);
+        out.push(issue({
+          severity: "warning", sheet: si, cells: [cref(r0, lab.c), cref(r, lab.c)],
+          location: `${sh.name}, rows ${r0 + 1} and ${r + 1}`,
+          title: `${lab.text} appears twice`,
+          explanation: `The same account is listed on row ${r0 + 1} and row ${r + 1}. A balance entered twice overstates one side.`,
+          fix: "Keep one line for the account, with its single closing balance.",
+        }));
+      } else seen.set(k, r);
+    });
+  });
+
+  if (keyLines && keyLines.length) { ran.key = true; compareWithKey(doc, keyLines, out); }
+  return { issues: out, ran };
+}
+function top0(items) { return Math.min(...items.map((i) => i.k)); }
+
+function checkTrialBalance(sh, si, hdr, out) {
+  const { r: hr, dc, cc } = hdr;
+  const data = []; let total = null;
+  for (let r = hr + 1; r < sh.nRows; r++) {
+    const row = sh.rows[r]; if (!row) continue;
+    const lab = rowLabel(row);
+    const d = row[dc]?.n ?? null, c = row[cc]?.n ?? null;
+    if (lab && isTotalLabel(lab.text)) { if (d != null || c != null) { total = { r, d, c }; break; } continue; }
+    if (d == null && c == null) continue;
+    data.push({ r, d: d || 0, c: c || 0, label: lab ? lab.text : `Row ${r + 1}` });
+  }
+  if (data.length < 2) return;
+  const name = sh.name;
+
+  for (const x of data) {
+    if (x.d && x.c) out.push(issue({
+      severity: "warning", sheet: si, cells: [cref(x.r, dc), cref(x.r, cc)],
+      location: `${name}, ${x.label}, row ${x.r + 1}`,
+      title: `${x.label} has both a debit and a credit`,
+      explanation: "An account in a trial balance shows one net balance, on one side only.",
+      fix: `Net them off: ${fmt(Math.abs(x.d - x.c))} on the ${x.d > x.c ? "debit" : "credit"} side.`,
+    }));
+    for (const [v, col, side] of [[x.d, dc, "debit"], [x.c, cc, "credit"]]) if (v < 0) out.push(issue({
+      severity: "warning", sheet: si, cells: [cref(x.r, col)],
+      location: `${name}, ${x.label}, ${cref(x.r, col)}`,
+      title: `Negative figure in the ${side} column`,
+      explanation: `${x.label} is entered as ${fmt(v)}. Trial balances show positive amounts, placed on the side the balance belongs to.`,
+      fix: `Enter ${fmt(Math.abs(v))} in the ${side === "debit" ? "credit" : "debit"} column instead.`,
+    }));
+  }
+
+  const sd = round2(data.reduce((a, b) => a + b.d, 0));
+  const sc = round2(data.reduce((a, b) => a + b.c, 0));
+
+  if (total) {
+    for (const [col, given, actual, word] of [[dc, total.d, sd, "debit"], [cc, total.c, sc, "credit"]]) {
+      if (given == null) continue;
+      const diff = round2(Math.abs(given - actual));
+      if (diff > 0.005) out.push(issue({
+        severity: "error", sheet: si, cells: [cref(total.r, col)],
+        location: `${name}, ${cref(total.r, col)}`,
+        title: `${word[0].toUpperCase() + word.slice(1)} column total is miscast`,
+        explanation: `The ${word} total is written as ${fmt(given)}, but the ${word} balances add up to ${fmt(actual)}, a difference of ${fmt(diff)}.${transpositionHint(diff)}`,
+        fix: `The ${word} total should be ${fmt(actual)}.`,
+      }));
+    }
+  }
+
+  const wrong = [];
+  for (const row of data) {
+    const side = normalSide(row.label);
+    if (side === "dr" && row.c > 0 && !row.d) wrong.push({ ...row, side, amt: row.c, col: cc });
+    if (side === "cr" && row.d > 0 && !row.c) wrong.push({ ...row, side, amt: row.d, col: dc });
+  }
+  for (const w of wrong) out.push(issue({
+    severity: "error", sheet: si, cells: [cref(w.r, w.col)], wrongSide: true,
+    location: `${name}, ${w.label}, ${cref(w.r, w.col)}`,
+    title: `${w.label} is on the ${w.side === "dr" ? "credit" : "debit"} side`,
+    explanation: `${w.label} normally has a ${w.side === "dr" ? "debit" : "credit"} balance (${explainSide(w.label, w.side)}). Entering it as a ${w.side === "dr" ? "credit" : "debit"} misstates both columns by ${fmt(w.amt)}.`,
+    fix: `Move ${fmt(w.amt)} to the ${w.side === "dr" ? "debit" : "credit"} column (${cref(w.r, w.side === "dr" ? dc : cc)}).`,
+  }));
+
+  const diff = round2(Math.abs(sd - sc));
+  if (diff > 0.005) {
+    const short = sd > sc ? "credit" : "debit";
+    const heavyKey = sd > sc ? "d" : "c";
+    const half = round2(diff / 2);
+    const hints = [];
+    const singles = data.filter((x) => Math.abs(x[heavyKey] - half) < 0.005);
+    if (singles.length) hints.push(`${singles.map((s) => s.label).join(" or ")} equals half the difference (${fmt(half)}). A balance on the wrong side doubles the difference, so check that one first.`);
+    else {
+      const side = data.filter((x) => x[heavyKey]);
+      outer: for (let i = 0; i < side.length; i++) for (let j = i + 1; j < side.length; j++) {
+        if (Math.abs(side[i][heavyKey] + side[j][heavyKey] - half) < 0.005) {
+          hints.push(`${side[i].label} (${fmt(side[i][heavyKey])}) and ${side[j].label} (${fmt(side[j][heavyKey])}) together make ${fmt(half)}, exactly half the difference. If both are on the wrong side, moving them would balance the trial balance.`);
+          break outer;
+        }
+      }
+    }
+    const omitted = data.filter((x) => Math.abs((x.d || x.c) - diff) < 0.005);
+    if (omitted.length) hints.push(`${omitted.map((s) => s.label).join(" or ")} equals the whole difference, so check it hasn't been entered twice or left out of the other side.`);
+    const t9 = transpositionHint(diff);
+    if (t9) hints.push(t9.trim());
+    out.push(issue({
+      severity: "error", sheet: si, cells: total ? [cref(total.r, dc), cref(total.r, cc)] : [cref(data[data.length - 1].r, dc)],
+      location: `${name}, ${total ? "Total row " + (total.r + 1) : "Dr/Cr columns"}`,
+      title: "Trial balance doesn't balance",
+      explanation: `Debit balances add up to ${fmt(sd)} and credit balances to ${fmt(sc)}. The ${short} side is ${fmt(diff)} short.${hints.length ? " " + hints.join(" ") : ""}`,
+      fix: wrong.length ? "Correct the balances flagged on the wrong side, then re-add both columns. The totals should be equal." : "Work through the half-difference and divide-by-9 checks, then trace each balance back to the ledger.",
+    }));
+  }
+}
+
+/* ---------- answer key ---------- */
+function normLabel(s) {
+  return String(s).toLowerCase()
+    .replace(/[£$€:()*.,'’"\/–—-]/g, " ")
+    .replace(/\b(the|and|a\/c|ac|account|accounts|of|at|for|total)\b|&/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function extractLines(sh, si) {
+  const hdr = findDrCr(sh);
+  const lines = [];
+  sh.rows.forEach((row, r) => {
+    if (!row || (hdr && r <= hdr.r)) return;
+    const lab = rowLabel(row);
+    if (!lab || isTotalLabel(lab.text)) return;
+    const norm = normLabel(lab.text);
+    if (norm.length < 2) return;
+    if (hdr) {
+      const d = row[hdr.dc]?.n, c = row[hdr.cc]?.n;
+      if (d != null && d !== 0) lines.push({ label: lab.text, norm, amt: d, side: "dr", si, r, c: hdr.dc });
+      else if (c != null && c !== 0) lines.push({ label: lab.text, norm, amt: c, side: "cr", si, r, c: hdr.cc });
+    } else {
+      let last = -1;
+      row.forEach((cell, c) => { if (cell && cell.n != null && c > lab.c) last = c; });
+      if (last >= 0) lines.push({ label: lab.text, norm, amt: row[last].n, side: null, si, r, c: last });
+    }
+  });
+  return lines;
+}
+function similarity(a, b) {
+  const A = new Set(a.split(" ")), B = new Set(b.split(" "));
+  let inter = 0; A.forEach((t) => { if (B.has(t)) inter++; });
+  return inter / (A.size + B.size - inter);
+}
+function compareWithKey(doc, keyLines, out) {
+  const student = doc.sheets.flatMap((sh, si) => extractLines(sh, si));
+  const used = new Set();
+  let correct = 0;
+  const wrongSideCells = new Set(out.filter((i) => i.wrongSide).map((i) => i.sheet + ":" + i.cells[0]));
+  for (const k of keyLines) {
+    let best = -1, bestScore = 0;
+    student.forEach((s, i) => {
+      if (used.has(i)) return;
+      const sc = s.norm === k.norm ? 1 : similarity(s.norm, k.norm);
+      if (sc > bestScore) { bestScore = sc; best = i; }
+    });
+    if (best < 0 || bestScore < 0.6) {
+      out.push(issue({
+        source: "Answer key", severity: "error", sheet: null, cells: [], keyMiss: true,
+        location: `Missing: ${k.label}`,
+        title: `${k.label} is missing`,
+        explanation: `The answer key has ${k.label} at ${fmt(k.amt)}${k.side ? " " + (k.side === "dr" ? "Dr" : "Cr") : ""}, but no line with that name was found in the worksheet.`,
+        fix: `Add ${k.label}: ${fmt(k.amt)}${k.side ? " on the " + (k.side === "dr" ? "debit" : "credit") + " side" : ""}. If it's there under another name, use the name from the question.`,
+      }));
+      continue;
+    }
+    used.add(best);
+    const s = student[best];
+    const ref = cref(s.r, s.c);
+    const sideWrong = k.side && s.side && k.side !== s.side;
+    const amtWrong = Math.abs(Math.abs(s.amt) - Math.abs(k.amt)) > 0.5;
+    if (!sideWrong && !amtWrong) { correct++; continue; }
+    if (amtWrong) {
+      const diff = round2(Math.abs(Math.abs(s.amt) - Math.abs(k.amt)));
+      out.push(issue({
+        source: "Answer key", severity: "error", sheet: s.si, cells: [ref],
+        location: `${doc.sheets[s.si].name}, ${s.label}, ${ref}`,
+        title: `${s.label} should be ${fmt(Math.abs(k.amt))}`,
+        explanation: `The worksheet shows ${fmt(s.amt)}; the answer key has ${fmt(k.amt)}, a difference of ${fmt(diff)}.${transpositionHint(diff)}`,
+        fix: `Change ${ref} to ${fmt(Math.abs(k.amt))} and recheck any working that uses it.`,
+      }));
+    }
+    if (sideWrong && !wrongSideCells.has(s.si + ":" + ref)) {
+      out.push(issue({
+        source: "Answer key", severity: "error", sheet: s.si, cells: [ref],
+        location: `${doc.sheets[s.si].name}, ${s.label}, ${ref}`,
+        title: `${s.label} belongs on the ${k.side === "dr" ? "debit" : "credit"} side`,
+        explanation: `The answer key shows ${s.label} as a ${k.side === "dr" ? "debit" : "credit"} balance.`,
+        fix: `Move ${fmt(Math.abs(s.amt))} to the ${k.side === "dr" ? "debit" : "credit"} column.`,
+      }));
+    }
+  }
+  student.forEach((s, i) => {
+    if (used.has(i)) return;
+    out.push(issue({
+      source: "Answer key", severity: "warning", sheet: s.si, cells: [cref(s.r, s.c)],
+      location: `${doc.sheets[s.si].name}, ${s.label}, ${cref(s.r, s.c)}`,
+      title: `${s.label} isn't in the answer key`,
+      explanation: `The worksheet has ${s.label} at ${fmt(s.amt)}, but the key has no line with that name.`,
+      fix: "Check whether this item belongs in the answer, or whether it's named differently in the question.",
+    }));
+  });
+  out.keyScore = { correct, total: keyLines.length };
+}
+
+/* ---------- file parsing ---------- */
+const ext = (n) => (n.split(".").pop() || "").toLowerCase();
+async function parseFile(file) {
+  const e = ext(file.name);
+  if (["xlsx", "xlsm", "xls", "ods", "csv"].includes(e)) {
+    await loadScript(LIBS.xlsx);
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellFormula: true, cellText: true, raw: false });
+    const sheets = wb.SheetNames.slice(0, 15).map((name) => {
+      const ws = wb.Sheets[name]; const rows = [];
+      if (ws && ws["!ref"]) {
+        const rg = XLSX.utils.decode_range(ws["!ref"]);
+        const R = Math.min(rg.e.r, 499), C = Math.min(rg.e.c, 39);
+        for (let r = 0; r <= R; r++) {
+          const row = [];
+          for (let c = 0; c <= C; c++) {
+            const x = ws[XLSX.utils.encode_cell({ r, c })];
+            if (!x || (x.v == null && !x.f)) continue;
+            if (x.t === "n") row[c] = mkCell(x.v, { s: x.w ?? fmt(x.v), f: x.f });
+            else if (x.t === "e") row[c] = mkCell(x.w || "#ERROR", { err: true, f: x.f });
+            else row[c] = mkCell(String(x.w ?? x.v ?? ""), { f: x.f });
+          }
+          rows[r] = row;
+        }
+      }
+      return finishSheet({ name, rows, fromXlsx: e !== "csv" });
+    });
+    return { name: file.name, sheets, source: "sheet" };
+  }
+  if (e === "docx") {
+    await loadScript(LIBS.mammoth);
+    const { value } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const dom = new DOMParser().parseFromString(value, "text/html");
+    const lines = [];
+    (function walk(node) {
+      for (const el of node.children) {
+        if (el.tagName === "TABLE") {
+          for (const tr of el.querySelectorAll("tr")) lines.push([...tr.children].map((td) => td.textContent.trim()).join(" | "));
+          lines.push("");
+        } else if (/^(P|H[1-6]|LI)$/.test(el.tagName)) lines.push(el.textContent.trim());
+        else walk(el);
+      }
+    })(dom.body);
+    return { name: file.name, sheets: [sheetFromArrays("Document", textToRows(lines.join("\n")))], source: "Word" };
+  }
+  if (e === "pdf") {
+    await loadScript(LIBS.pdf); await loadScript(LIBS.pdfWorker);
+    const lib = window.pdfjsLib;
+    lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+    const sheets = []; let chars = 0;
+    for (let i = 1; i <= Math.min(pdf.numPages, 30); i++) {
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      const lines = new Map();
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = Math.round(it.transform[5] / 3);
+        if (!lines.has(y)) lines.set(y, []);
+        lines.get(y).push({ x: it.transform[4], w: it.width || 0, s: it.str });
+      }
+      let text = "";
+      for (const y of [...lines.keys()].sort((a, b) => b - a)) {
+        const items = lines.get(y).sort((a, b) => a.x - b.x);
+        let line = "", lastEnd = null;
+        for (const it of items) {
+          if (lastEnd != null) line += it.x - lastEnd > 14 ? " | " : " ";
+          line += it.s.trim(); lastEnd = it.x + it.w;
+        }
+        text += line + "\n";
+      }
+      chars += text.trim().length;
+      sheets.push(sheetFromArrays(pdf.numPages > 1 ? `Page ${i}` : "PDF", textToRows(text)));
+    }
+    if (chars < 40) throw new Error("This PDF is a scan with no readable text, so its figures can't be checked. Upload the spreadsheet or Word file instead.");
+    return { name: file.name, sheets, source: "PDF" };
+  }
+  if (e === "txt") return { name: file.name, sheets: [sheetFromArrays("Text", textToRows((await file.text()).slice(0, 200000)))], source: "text" };
+  if (["png", "jpg", "jpeg", "webp", "heic", "gif"].includes(e)) throw new Error("Photos can't be checked, because reading handwriting needs AI. Upload the spreadsheet, Word file or a PDF with text.");
+  throw new Error("That file type isn't supported. Upload .xlsx, .xls, .ods, .csv, .docx, a PDF with text, or .txt.");
+}
+
+/* ---------- state ---------- */
+const S = { doc: null, example: false, issues: [], ran: null, keyScore: null, sheet: 0, sel: null, keyFileLines: [], keyFileName: "" };
+
+function keyLines() {
+  const pasted = $("#key").value.trim();
+  const lines = [...S.keyFileLines];
+  if (pasted) lines.push(...extractLines(sheetFromArrays("Key", textToRows(pasted)), -1));
+  return lines;
+}
+function recheck() {
+  if (!S.doc) return;
+  uid = 0;
+  const res = runChecks(S.doc, keyLines());
+  S.issues = res.issues; S.ran = res.ran; S.keyScore = res.issues.keyScore || null;
+  if (S.sel && !S.issues.some((i) => i.id === S.sel)) S.sel = null;
+  render();
+}
+function setDoc(doc, example) {
+  S.doc = doc; S.example = !!example; S.sheet = 0; S.sel = null;
+  recheck();
+  const first = S.issues.find((i) => i.sheet != null);
+  if (first && first.sheet !== S.sheet) { S.sheet = first.sheet; render(); }
+}
+
+/* ---------- example ---------- */
+const EXAMPLE_ROWS = [
+  ["Harbour Bikes Ltd"], ["Trial balance as at 31 March 2026"], [],
+  ["Account", "Dr £", "Cr £"],
+  ["Sales revenue", null, 184500],
+  ["Purchases", 96200],
+  ["Opening inventory", 12400],
+  ["Wages and salaries", 38750],
+  ["Rent and rates", 14000],
+  ["Motor vehicles at cost", 32000],
+  ["Accumulated depreciation – motor vehicles", null, 12800],
+  ["Trade receivables", 18350],
+  ["Trade payables", null, 9640],
+  ["Bank", 6215],
+  ["Capital", null, 26635],
+  ["Drawings", null, 15000],
+  ["Sundry expenses", 3580],
+  ["VAT payable", null, 4120],
+  ["Discounts allowed", null, 1200],
+  ["Total", 221945, 253895],
+];
+const EXAMPLE_KEY = `Account\tDr\tCr
+Sales revenue\t\t184500
+Purchases\t96200
+Opening inventory\t12400
+Wages and salaries\t38750
+Rent and rates\t14000
+Motor vehicles at cost\t32000
+Accumulated depreciation – motor vehicles\t\t12800
+Trade receivables\t18350
+Trade payables\t\t9640
+Bank\t6215
+Capital\t\t26635
+Drawings\t15000
+Sundry expenses\t3580
+VAT payable\t\t4120
+Discounts allowed\t1200
+Total\t237695\t237695`;
+function loadExample() {
+  setDoc({ name: "harbour-bikes-trial-balance.xlsx", sheets: [sheetFromArrays("Trial balance", EXAMPLE_ROWS)], source: "example" }, true);
+}
+
+/* ---------- rendering ---------- */
+const SEV_ORDER = { error: 0, warning: 1, tip: 2 };
+const SEV_NAME = { error: "Errors", warning: "Check these", tip: "Tips" };
+const sorted = () => [...S.issues].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
+
+function render() { renderSummary(); renderGroups(); renderTabs(); renderView(); }
+
+function renderSummary() {
+  const el = $("#summary"); el.replaceChildren();
+  const d = S.doc; if (!d) return;
+  const list = S.issues;
+  const n = (s) => list.filter((i) => i.severity === s).length;
+  const ks = S.keyScore;
+  el.append(h("div", { class: "sum-top" },
+    h("div", null,
+      h("div", { class: "label" }, S.example ? h("span", { class: "example-tag", text: "Example" }) : "Worksheet"),
+      h("div", { class: "fname", text: d.name })),
+    ks ? h("div", { class: "mark" },
+      h("div", { class: "num", text: Math.round((ks.correct / Math.max(1, ks.total)) * 100) + "%" }),
+      h("div", { class: "of", text: `${ks.correct} of ${ks.total} lines match the key` })) : null));
+  el.append(h("div", { class: "counts" },
+    n("error") ? h("span", { class: "pill error", text: `${n("error")} error${n("error") > 1 ? "s" : ""}` }) : null,
+    n("warning") ? h("span", { class: "pill warning", text: `${n("warning")} to check` }) : null,
+    n("tip") ? h("span", { class: "pill tip", text: `${n("tip")} tip${n("tip") > 1 ? "s" : ""}` }) : null,
+    !list.length ? h("span", { class: "pill ok", text: "No problems found" }) : null));
+  if (S.example) {
+    const p = h("p", { class: "sum-text" }, "A sample trial balance with mistakes planted in it. Upload a file to check real work, or ");
+    if (!$("#key").value.trim() && !S.keyFileLines.length) {
+      p.append(h("button", { class: "linkbtn", type: "button", text: "load its answer key", onclick: () => { $("#key").value = EXAMPLE_KEY; recheck(); } }), " to see marking against a key.");
+    } else p.lastChild.textContent = "A sample trial balance with mistakes planted in it, marked against its answer key. Upload a file to check real work.";
+    el.append(p);
+  }
+  if (S.ran) {
+    const errCount = (kind) => list.some((i) => i.kind === kind);
+    const tbIssue = list.some((i) => /Trial balance doesn't balance|miscast/.test(i.title));
+    const items = [
+      ["Formula errors", errCount("errors") ? "fail" : ""],
+      ["Debits equal credits", S.ran.tb ? (tbIssue ? "fail" : "") : "na"],
+      ["Balances on the right side", S.ran.sides ? (list.some((i) => i.wrongSide) ? "fail" : "") : "na"],
+      [`Totals re-added${S.ran.totals ? ` (${S.ran.totals})` : ""}`, S.ran.totals ? (list.some((i) => /doesn't add up/.test(i.title)) ? "fail" : "") : "na"],
+      ["Answer key compared", S.ran.key ? (list.some((i) => i.source === "Answer key" && i.severity === "error") ? "fail" : "") : "na"],
+    ];
+    el.append(h("ul", { class: "checklist", "aria-label": "Checks run" }, items.map(([t, c]) => h("li", { class: c || null, text: t + (c === "na" ? ": not applicable" : "") }))));
+  }
+  if (list.length) {
+    const copyBtn = h("button", { class: "btn small", type: "button", text: "Copy feedback" });
+    copyBtn.addEventListener("click", () => copyFeedback(copyBtn));
+    el.append(h("div", { class: "actions" }, copyBtn));
+  }
+}
+
+function renderGroups() {
+  const el = $("#groups"); el.replaceChildren();
+  if (!S.doc) return;
+  const list = sorted();
+  if (!list.length) {
+    const tbFound = S.ran && S.ran.tb;
+    el.append(h("p", { class: "empty", text: tbFound || S.ran?.totals || S.ran?.key
+      ? "Nothing to correct: every check passed."
+      : "No trial balance columns (Dr / Cr) or Total rows were found to check. Add an answer key to compare each figure." }));
+    return;
+  }
+  for (const sev of ["error", "warning", "tip"]) {
+    const items = list.filter((i) => i.severity === sev);
+    if (!items.length) continue;
+    el.append(h("div", { class: "group-h" }, h("h2", { text: SEV_NAME[sev] }), h("span", { class: "label", text: String(items.length) })));
+    el.append(h("div", { class: "issues" }, items.map(issueCard)));
+  }
+}
+
+function issueCard(i) {
+  const btn = h("button", { class: `issue ${i.severity}${S.sel === i.id ? " sel" : ""}`, type: "button", "data-id": i.id, "aria-pressed": S.sel === i.id ? "true" : "false" },
+    h("span", { class: "stripe", "aria-hidden": "true" }),
+    h("span", { class: "body" },
+      h("span", { class: "meta" }, h("span", { class: "loc", text: i.location }), h("span", { class: "src", text: i.source })),
+      h("h3", { text: i.title }),
+      i.explanation ? h("p", { text: i.explanation }) : null,
+      i.fix ? h("p", { class: "fix" }, h("b", { text: "Correction: " }), i.fix) : null));
+  btn.addEventListener("click", () => select(i.id, true));
+  return btn;
+}
+
+function select(id, fromCard) {
+  S.sel = id;
+  const i = S.issues.find((x) => x.id === id);
+  if (i && i.sheet != null && i.sheet !== S.sheet) { S.sheet = i.sheet; renderTabs(); }
+  renderView();
+  document.querySelectorAll(".issue").forEach((b) => { const on = b.dataset.id === id; b.classList.toggle("sel", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+  if (i && i.cells.length && i.sheet === S.sheet) {
+    const td = document.querySelector(`#view td[data-ref="${i.cells[0]}"]`);
+    if (td) td.scrollIntoView({ block: "center", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  if (!fromCard) {
+    const card = document.querySelector(`.issue[data-id="${id}"]`);
+    if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+function marksFor(si) {
+  const m = new Map();
+  for (const i of S.issues) {
+    if (i.sheet !== si) continue;
+    for (const r of i.cells) {
+      const cur = m.get(r);
+      if (!cur || SEV_ORDER[i.severity] < SEV_ORDER[cur.severity]) m.set(r, { severity: i.severity, id: i.id });
+    }
+  }
+  return m;
+}
+
+function renderTabs() {
+  const el = $("#tabs"); el.replaceChildren();
+  const d = S.doc; if (!d) return;
+  d.sheets.forEach((sh, si) => {
+    const hasErr = S.issues.some((i) => i.sheet === si && i.severity === "error");
+    const b = h("button", { class: "tab", role: "tab", type: "button", "aria-selected": si === S.sheet ? "true" : "false" }, sh.name, hasErr ? h("span", { class: "dot", "aria-label": "has errors" }) : null);
+    b.addEventListener("click", () => { S.sheet = si; renderTabs(); renderView(); });
+    el.append(b);
+  });
+}
+
+function renderView() {
+  const view = $("#view"), foot = $("#vfoot");
+  view.replaceChildren(); foot.textContent = "";
+  const d = S.doc; if (!d) return;
+  const sh = d.sheets[S.sheet]; if (!sh) return;
+  const marks = marksFor(S.sheet);
+  const totalRows = new Set();
+  sh.rows.forEach((row, r) => { const l = rowLabel(row); if (l && isTotalLabel(l.text)) totalRows.add(r); });
+  const nR = Math.min(Math.max(sh.nRows, 12), 500), nC = Math.min(Math.max(sh.nCols, 3), 40);
+  const sel = S.issues.find((x) => x.id === S.sel);
+  const selCells = new Set(sel && sel.sheet === S.sheet ? sel.cells : []);
+  const thead = h("thead", null, h("tr", null, h("th", { scope: "col", "aria-label": "Row" }), Array.from({ length: nC }, (_, c) => h("th", { scope: "col", text: colName(c) }))));
+  const tbody = h("tbody");
+  for (let r = 0; r < nR; r++) {
+    const row = sh.rows[r] || [];
+    const tr = h("tr", { class: totalRows.has(r) ? "total" : null }, h("th", { scope: "row", text: String(r + 1) }));
+    for (let c = 0; c < nC; c++) {
+      const cell = row[c]; const ref = cref(r, c); const mk = marks.get(ref);
+      const cls = [
+        cell && cell.n != null ? "n" : "",
+        cell && cell.n == null && cell.s.length > 60 ? "long" : "",
+        totalRows.has(r) && cell && cell.n == null ? "t" : "",
+        mk ? "m-" + mk.severity : "",
+        selCells.has(ref) ? "flash" : "",
+      ].filter(Boolean).join(" ");
+      const td = h("td", { class: cls || null, "data-ref": ref, title: cell ? (cell.f ? `${ref}: =${cell.f}` : ref) : null, text: cell ? cell.s : "" });
+      if (mk) td.addEventListener("click", () => {
+        const ids = sorted().filter((i) => i.sheet === S.sheet && i.cells.includes(ref)).map((i) => i.id);
+        select(ids[(ids.indexOf(S.sel) + 1) % ids.length] || mk.id, false);
+      });
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  view.append(h("table", { class: "grid" }, thead, tbody));
+  const flagged = marks.size;
+  const src = d.source && !["sheet", "example"].includes(d.source) ? ` Read from a ${d.source} file, so tables are laid out as rows and columns.` : "";
+  foot.textContent = (flagged ? `${flagged} cell${flagged > 1 ? "s" : ""} flagged on this sheet. Click a highlighted cell to see the note.` : "No cells flagged on this sheet.") + src;
+}
+
+/* ---------- feedback text ---------- */
+function feedbackText() {
+  const list = sorted();
+  const lines = [`Feedback on ${S.doc.name}`];
+  if (S.keyScore) lines.push(`${S.keyScore.correct} of ${S.keyScore.total} lines match the answer key.`);
+  for (const sev of ["error", "warning", "tip"]) {
+    const items = list.filter((i) => i.severity === sev); if (!items.length) continue;
+    lines.push("", SEV_NAME[sev].toUpperCase());
+    items.forEach((i, k) => {
+      lines.push(`${k + 1}. ${i.title} (${i.location})`);
+      if (i.explanation) lines.push(`   ${i.explanation}`);
+      if (i.fix) lines.push(`   Correction: ${i.fix}`);
+    });
+  }
+  return lines.join("\n");
+}
+async function copyFeedback(btn) {
+  const text = feedbackText();
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+  catch {
+    const ta = h("textarea", { class: "vh", "aria-hidden": "true" }); ta.value = text; document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch {}
+    ta.remove(); btn.textContent = ok ? "Copied" : "Copy blocked: select the notes to copy";
+  }
+  setTimeout(() => { btn.textContent = "Copy feedback"; }, 2200);
+}
+
+/* ---------- wiring ---------- */
+function showNotice(kind, title, msg) {
+  const n = $("#notice"); n.replaceChildren();
+  if (!title) { n.hidden = true; return; }
+  n.className = "notice" + (kind === "err" ? " err" : ""); n.hidden = false;
+  n.append(h("b", { text: title }), h("span", { text: msg || "" }));
+}
+async function handleFile(file) {
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) { showNotice("err", "File too large.", "Upload a file under 25 MB."); return; }
+  showNotice("info", "Reading", file.name + "…");
+  try {
+    const doc = await parseFile(file);
+    showNotice();
+    if (S.example && $("#key").value === EXAMPLE_KEY) $("#key").value = "";
+    setDoc(doc, false);
+  } catch (e) {
+    showNotice("err", "Couldn't check that file.", e && e.message ? e.message : "It may be damaged or password-protected. Save it again and retry.");
+  }
+}
+$("#file").addEventListener("change", (e) => { handleFile(e.target.files[0]); e.target.value = ""; });
+$("#keyfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const kn = $("#keyname"); kn.replaceChildren(h("span", { text: "Reading…" }));
+  try {
+    const d = await parseFile(f);
+    const lines = d.sheets.flatMap((sh, si) => extractLines(sh, si));
+    if (!lines.length) throw new Error("No account names with figures were found in that file.");
+    S.keyFileLines = lines; S.keyFileName = f.name;
+    const rm = h("button", { class: "btn small", type: "button", text: "Remove" });
+    rm.addEventListener("click", () => { S.keyFileLines = []; S.keyFileName = ""; kn.replaceChildren(); recheck(); });
+    kn.replaceChildren(h("span", { class: "name", text: `${f.name} · ${lines.length} lines` }), rm);
+    recheck();
+  } catch (err) { kn.replaceChildren(h("span", { text: err.message || "Couldn't read that file." })); }
+});
+let keyTimer;
+$("#key").addEventListener("input", () => { clearTimeout(keyTimer); keyTimer = setTimeout(recheck, 350); });
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); drop.classList.add("over"); } }));
+["dragleave", "drop"].forEach((t) => document.addEventListener(t, (e) => { if (t === "dragleave" && e.relatedTarget) return; drop.classList.remove("over"); }));
+document.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); handleFile(e.dataTransfer.files[0]); } });
+
+loadExample();
+</script>
+
+</body>
+</html>
